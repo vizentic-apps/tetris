@@ -1,0 +1,47 @@
+# CyberLast: app + local Postgres (pgvector) + one-shot clone of the Supabase DB.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cyberlast
+      POSTGRES_USER: cyberlast
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyberlast -d cyberlast"]
+      interval: 5s
+      retries: 20
+
+  clone:
+    image: pgvector/pgvector:pg17
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      POSTGRES_DB: cyberlast
+      POSTGRES_USER: cyberlast
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
+    volumes:
+      - ./scripts/clone-db.sh:/clone-db.sh:ro
+    entrypoint: ["sh", "/clone-db.sh"]
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      clone: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://cyberlast:${POSTGRES_PASSWORD}@db:5432/cyberlast
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD (12+ characters)}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    expose:
+      - "3000"
+
+volumes:
+  pgdata:
